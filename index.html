@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>引用文献チェッカー（医療安全管理学系・ブラウザ完結版）</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    :root {
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --muted: #64748b;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+      --info-bg: #eff6ff;
+      --info-border: #bfdbfe;
+      --info-text: #1e3a8a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    h1 {
+      font-size: 1.6rem;
+      margin: 0 0 6px;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin: 0 0 18px;
+    }
+    .info-box {
+      background: var(--info-bg);
+      border: 1px solid var(--info-border);
+      color: var(--info-text);
+      border-radius: 10px;
+      padding: 14px 18px;
+      font-size: 0.9rem;
+      margin-bottom: 22px;
+    }
+    .info-box strong { display: block; margin-bottom: 6px; }
+    .info-box ul { margin: 0; padding-left: 20px; }
+    .info-box li { margin-bottom: 4px; }
+
+    .dropzone {
+      background: var(--card);
+      border: 2px dashed #94a3b8;
+      border-radius: 12px;
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      margin-bottom: 24px;
+    }
+    .dropzone.dragover {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+    .dropzone p { margin: 6px 0; }
+    .dropzone .hint { font-size: 0.85rem; color: var(--muted); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s;
+    }
+    .btn:hover { background: var(--primary-hover); }
+    .btn-secondary {
+      background: #fff;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: #f1f5f9; }
+    .btn-copied { background: #16a34a !important; color: #fff !important; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+      margin-bottom: 22px;
+    }
+    .card h2 {
+      font-size: 1.15rem;
+      margin: 0 0 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .alert {
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      margin-bottom: 14px;
+    }
+    .alert-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .alert-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .alert-err { background: var(--err-bg); color: var(--err-text); }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .metric {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      text-align: center;
+    }
+    .metric .label { font-size: 0.8rem; color: var(--muted); }
+    .metric .val { font-size: 1.4rem; font-weight: 700; margin-top: 2px; }
+
+    .filter-bar {
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+    }
+    .ref-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      background: #fff;
+    }
+    .ref-item.has-warn { border-left: 4px solid #d97706; }
+    .ref-item.is-ok { border-left: 4px solid #16a34a; }
+    .ref-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 0.85rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.78rem;
+    }
+    .badge-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .ref-text {
+      font-size: 0.92rem;
+      word-break: break-word;
+      margin-bottom: 6px;
+    }
+    .warn-list {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      font-size: 0.85rem;
+      color: var(--warn-text);
+    }
+
+    .prompt-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .ai-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+      font-size: 0.88rem;
+      align-items: center;
+    }
+    textarea.preview {
+      width: 100%;
+      height: 220px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #f8fafc;
+      resize: vertical;
+    }
+    .hidden { display: none; }
+    @media (max-width: 600px) {
+      .metrics { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>修士論文・研究計画書 引用文献チェッカー</h1>
+    <p class="subtitle">対象：医療安全管理学系 記載要領準拠（ブラウザ完結・最大100件・1MBまで）</p>
+
+    <div class="info-box">
+      <strong>【ご利用にあたっての注意】</strong>
+      <ul>
+        <li>論文全体ではなく、<strong>「引用文献リスト」の部分だけを抜き出したWordファイル（.docx）</strong>をアップロードしてください（斜体などの書式を保つため、テキストではなくWord形式のまま保存してください）。</li>
+        <li>すべての処理はお使いのブラウザ内で完結します。ファイルの内容が外部サーバーへ送信されることはありません。</li>
+        <li>ファイルをドロップすると、<strong>「1. ブラウザ内 自動チェック（連番・基本書式）」</strong>が即座に自動実行されます。</li>
+        <li>より厳密な記載要領チェックや修正案の作成を行う場合は、<strong>「2. AI厳密チェック用プロンプト」</strong>をコピーし、ご自身のGeminiやChatGPTに貼り付けてご利用ください（無料・回数制限や混雑エラーなし）。</li>
+      </ul>
+    </div>
+
+    <div id="dropzone" class="dropzone">
+      <p><strong>Wordファイル（.docx）をここにドラッグ＆ドロップ</strong></p>
+      <p class="hint">またはクリックしてファイルを選択（上限 1MB）</p>
+      <input type="file" id="fileInput" accept=".docx" class="hidden" />
+    </div>
+
+    <div id="errorArea" class="alert alert-err hidden"></div>
+
+    <div id="resultArea" class="hidden">
+      <!-- 1. 機械的チェック -->
+      <div class="card">
+        <h2>1. ブラウザ内 自動チェック結果</h2>
+        <div id="summaryMsg" class="alert alert-ok"></div>
+        <div id="numberingWarnings"></div>
+
+        <div class="metrics">
+          <div class="metric">
+            <div class="label">チェック対象件数</div>
+            <div class="val" id="mTotal">0件</div>
+          </div>
+          <div class="metric">
+            <div class="label">機械チェック OK</div>
+            <div class="val" id="mOk" style="color:#166534;">0件</div>
+          </div>
+          <div class="metric">
+            <div class="label">要確認（形式の疑い）</div>
+            <div class="val" id="mWarn" style="color:#92400e;">0件</div>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <label>
+            <input type="checkbox" id="onlyWarnCheck" checked />
+            「要確認」の文献のみ表示する
+          </label>
+        </div>
+        <div id="refList"></div>
+      </div>
+
+      <!-- 2. AI厳密チェック用プロンプト -->
+      <div class="card">
+        <h2>2. AI厳密チェック用プロンプト（Gemini / ChatGPT 貼付用）</h2>
+        <p style="font-size:0.9rem; color:var(--muted); margin-top:0;">
+          斜体箇所を <code>*...*</code> で自動マークアップ済みです。下のボタンでコピーし、お使いの生成AIにそのまま貼り付けて送信してください（件数が多い場合は、出力切れを防ぐため分割ボタンのご利用を推奨します）。
+        </p>
+        <div id="promptButtons" class="prompt-actions"></div>
+        <textarea id="promptPreview" class="preview" readonly></textarea>
+        <div class="ai-links">
+          <span style="color:var(--muted);">コピー後に開く：</span>
+          <a href="https://gemini.google.com/" target="_blank" rel="noopener" class="btn btn-secondary">Gemini を開く ↗</a>
+          <a href="https://chatgpt.com/" target="_blank" rel="noopener" class="btn btn-secondary">ChatGPT を開く ↗</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 記載要領プロンプト定義（rules.py準拠：ここを書き換えるだけでルール更新可能） -->
+  <script type="text/plain" id="rulesPrompt">
+あなたは医療安全管理学系の修士論文・研究計画書における引用文献の厳格な校正者です。
+提供される文献リストの各項目を、以下の「修士学位論文における引用文献等の記載要領（医療安全管理学系）」に照らして1件ずつ厳密にチェックしてください。
+
+【重要な前提】
+- 入力テキスト中の `*...*`（アスタリスク囲み）は、元のWordファイルで「斜体（イタリック）」に設定されていた箇所を表します。
+- 修正案においても、斜体にすべき箇所（雑誌名など）は必ず `*...*` で囲んで出力してください。
+- 事実関係（著者名のスペル、年号、巻号、ページ数、URLなど）を推測で改変してはいけません。不足している要素は `[要確認: 発行地名]` のように明示してください。
+
+【記載要領：医療安全管理学系ルール】
+1. 全体・文字種・句読法
+- 文献番号は片括弧でくくる（例：`1)`）。
+- 英数字は原則半角で統一する。
+- 句読法で用いる記号類（, . : ;）は半角を用い、文字間で使用する場合は記号の後に半角スペースを1つ入れる。
+- 半角丸括弧 `()` の前後にはスペースを入れない。
+- 日本語文献の特例：論文題目・書名・雑誌名・表題に句読点がある場合は原文を原則とする。日本語文献では句読法に全角記号の使用も許容するが、その場合は文字間にスペースを入れず、表題等以外の箇所で半角記号類と混在させてはならない。
+- URLに不要なトラッキングパラメータ（`?utm_source=...` など）や記号の重複（`::` など）があればエラーとする。
+
+2. 著者名などの表記
+- 6名以下は全員記載。7名以上は筆頭から6名まで列記し、日本語文献は「他」、外国語文献は「, et al.」とする。
+- 著者名はコンマ「,」で区切り、終端はコロン「:」で終える。
+- 日本語著者名は姓名の間に空白を開けない。
+- 外国語著者名は「ファミリーネーム（略さない）＋半角スペース＋イニシャル（最大2文字、ピリオドなし）」。代の表記（Jr, 3rd等）はイニシャルの後に半角スペースを空けて表記。
+  例：`Kiuchi A, Tsubakihara Y, ..., et al.:`
+
+3. 年月日の表記
+- 日本語：原則西暦で「YYYY年M月D日」（1桁の月・日に0を入れない。例：`2019年1月1日`）。ただし法令など日本国政府・地方公共団体が発行する文書で元号が使われている場合は元号を使用（例：`平成30年12月31日`、`令和元年10月15日`）。
+- 外国語：「YYYY Mon D」（月は英語3文字、1桁の日に0を入れない。例：`2018 Dec 1`）。※外国語文献の閲覧日に日本語日付（`2025年9月6日`等）を使っている場合はエラーとする。
+
+4. 文献種別ごとのフォーマット
+(A) 学術雑誌・紀要・一般雑誌
+- 形式：`著者名: 論文標題. *雑誌名* 巻数(号数): 初頁-終頁, 発行年.`
+- 雑誌名は和文・外国語ともにフルタイトル（略称不可）を**斜体（`*...*`）**で表記する。
+- 号数は併記可（半角丸括弧で囲う）。初頁-終頁のハイフンは半角で前後にスペースなし。
+- 一般雑誌で類似名がある場合は `(出版社名, 発行地名)` を追記。巻号がない場合は発行日で代替。
+
+(B) 新聞紙記事
+- 形式：`記者・寄稿者名: 表題. 新聞名 発行年月日 版数: 初頁-終頁.`
+
+(C) 書籍
+- 形式：`著者名: 書名. 出版社名, 発行地名, 初頁-終頁, 発行年.`（一冊全体に言及する場合は頁省略）
+- 編者は後ろに「編」（監修・監訳等も同様）。書名と改訂語句の間は半角スペース。
+- 日本語翻訳書は以下の2通りのみ許容（リスト内で統一すること）：
+  ① カタカナ姓＋イニシャル＋著, 訳者名訳: 邦題. 出版社, 発行地, 頁, 発行年.
+  ② 原書表記（発行地名まで）, 原書発行年 (訳者名訳: 邦題. 出版社, 発行地, 頁, 発行年).
+  ※原書アルファベット姓のまま「著」を付ける混在形式は要領違反として指摘する。
+
+(D) 章別に著者が明記されている書籍
+- 日本語：`著者名: 論文標題. 編者名編: 書名. 出版社名, 発行地名, 初頁-終頁, 発行年.`
+- 外国語：`著者名: 論文標題. In: 編者名, Ed(またはEds): 書名. 出版社名, 発行地名, 初頁-終頁, 発行年.`
+
+(E) インターネット等での公表内容
+- 形式：`著者名: 標題 [Internet]. 公表元名称, 公表元地名, 初出年月日 [改訂年月日]. 入手先. (閲覧日)`
+- 日本語：`入手先: URI.` / `(閲覧日: YYYY年M月D日)`
+- 外国語：`Available from: URI.` / `(accessed: YYYY Mon D)`
+- 初出年月日等が不明で省略する場合は、記入できた最後の項目の後にピリオドを打ち、続けて入手先・閲覧日を記載する。`[Internet]` の欠落はエラーとする。
+
+(F) 電子情報（DVD等）
+- インターネットに準じ、`[Internet]` の代わりに媒体名（`[DVD]` 等）を明示。
+
+(G) 学位論文
+- 形式：`著者名: 標題 [論文種別]. 学位授与機関, 所在地, 提出年月日 引用範囲. 入手先.`
+- 論文種別：`[修士論文]` / `[修士論文, 未公刊]` / `[博士論文]` / `[Master's thesis]` / `[Doctoral dissertation]` 等。
+
+(H) 特許・法令・判例
+- 特許：`発明者名, 特許出願人名: 発明の名称. 特許文献番号. 発行日付.`
+- 法令：`発出部局: 表題. 発出年月日 法令番号.`（法律・政令は発出部局と発出年月日を省略）
+- 判例：`裁判所名(略記)種類(略記)裁判年月日 判例集(略記) 巻数 初出ページ`（第X巻Y号Z頁）
+
+【出力形式】
+各文献を番号順に、以下の形式で出力してください。
+- 文献番号：[OK] または [要修正]（判定した種別：学術雑誌／書籍／インターネット等）
+- [要修正] の場合のみ：
+  ・指摘事項（記載要領のどのルールに反しているかを具体的に箇条書き）
+  ・修正案（斜体箇所は `*...*` で明示し、不足情報は `[要確認: ...]` と表記）
+最後に「チェック総数・OK件数・要修正件数」のサマリーをまとめてください。
+  </script>
+
+  <script>
+    // =========================================================
+    // 設定
+    // =========================================================
+    const MAX_FILE_SIZE_BYTES = 1 * 1024 * 1024; // 1MB
+    const MAX_REFERENCES = 100;                  // 最大100件
+    const PROMPT_CHUNK_SIZE = 25;                // AI貼付時の推奨分割件数
+
+    const RULES_TEXT = document.getElementById("rulesPrompt").textContent.trim();
+
+    // =========================================================
+    // DOCX 解析ロジック（ブラウザ完結）
+    // =========================================================
+    const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+    function extractParagraphWithItalic(pNode) {
+      const runs = pNode.getElementsByTagNameNS(W_NS, "r");
+      let parts = [];
+      let rawParts = [];
+      let inItalic = false;
+
+      for (let i = 0; i < runs.length; i++) {
+        const r = runs[i];
+        let runText = "";
+        for (let j = 0; j < r.childNodes.length; j++) {
+          const child = r.childNodes[j];
+          if (child.localName === "t") {
+            runText += child.textContent;
+          } else if (child.localName === "tab") {
+            runText += " ";
+          }
+        }
+        if (!runText) continue;
+        rawParts.push(runText);
+
+        // 斜体判定 (<w:rPr><w:i/></w:rPr>)
+        let isItalic = false;
+        const rPr = r.getElementsByTagNameNS(W_NS, "rPr")[0];
+        if (rPr) {
+          const iNodes = rPr.getElementsByTagNameNS(W_NS, "i");
+          if (iNodes.length > 0) {
+            const val = iNodes[0].getAttribute("w:val") || iNodes[0].getAttribute("val");
+            if (val !== "0" && val !== "false") {
+              isItalic = true;
+            }
+          }
+        }
+
+        if (isItalic && !inItalic) {
+          parts.push("*");
+          inItalic = true;
+        } else if (!isItalic && inItalic) {
+          parts.push("*");
+          inItalic = false;
+        }
+        parts.push(runText);
+      }
+
+      if (inItalic) parts.push("*");
+      return {
+        raw: rawParts.join("").trim(),
+        marked: parts.join("").trim()
+      };
+    }
+
+    function toHalfWidthNum(str) {
+      return str.replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0));
+    }
+
+    async function parseDocxFile(file) {
+      const arrayBuffer = await file.arrayBuffer();
+      const zip = await JSZip.loadAsync(arrayBuffer);
+      const docXmlFile = zip.file("word/document.xml");
+      if (!docXmlFile) {
+        throw new Error("有効なWordファイル（.docx）ではありません。");
+      }
+      const xmlStr = await docXmlFile.async("string");
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(xmlStr, "application/xml");
+      const paragraphs = xmlDoc.getElementsByTagNameNS(W_NS, "p");
+
+      const refHeadingPattern = /^(引用文献|参考文献|文献)$/;
+      const refItemPattern = /^([0-9０-９]+)\s*([\)）])/;
+
+      let headingIdx = -1;
+      const paraList = [];
+      for (let i = 0; i < paragraphs.length; i++) {
+        const extracted = extractParagraphWithItalic(paragraphs[i]);
+        paraList.push(extracted);
+        const cleaned = extracted.raw.replace(/[\s　]+/g, "");
+        if (headingIdx === -1 && refHeadingPattern.test(cleaned)) {
+          headingIdx = i;
+        }
+      }
+
+      const startIdx = headingIdx !== -1 ? headingIdx + 1 : 0;
+      const references = [];
+
+      for (let i = startIdx; i < paraList.length; i++) {
+        const { raw, marked } = paraList[i];
+        if (!raw) continue;
+        if (references.length > 0 && /^(付録|資料|謝辞|Appendix)/.test(raw)) {
+          break;
+        }
+        const m = raw.match(refItemPattern);
+        if (m) {
+          references.push({
+            number: parseInt(toHalfWidthNum(m[1]), 10),
+            rawPrefix: m[0],
+            rawText: raw,
+            markedText: marked
+          });
+        } else if (references.length > 0) {
+          const last = references[references.length - 1];
+          last.rawText += " " + raw;
+          last.markedText += " " + marked;
+        }
+      }
+      return references;
+    }
+
+    // =========================================================
+    // 機械的チェック（記載要領の基本ルールをブラウザ内で即時判定）
+    // =========================================================
+    function runMechanicalChecks(refs) {
+      // 1. 連番チェック
+      const numberingWarnings = [];
+      const nums = refs.map(r => r.number);
+      const expected = refs.map((_, idx) => idx + 1);
+      const isSequential = nums.length === expected.length && nums.every((n, i) => n === expected[i]);
+
+      if (!isSequential) {
+        const numSet = new Set(nums);
+        const missing = expected.filter(n => !numSet.has(n));
+        const duplicates = [...new Set(nums.filter((n, i) => nums.indexOf(n) !== i))];
+        let msg = `文献番号が1からの連番になっていません（検出数: ${nums.length}件）。`;
+        if (missing.length) msg += ` 抜けている番号: [${missing.join(", ")}]`;
+        if (duplicates.length) msg += ` 重複している番号: [${duplicates.join(", ")}]`;
+        numberingWarnings.push(msg);
+      }
+
+      // 2. 各文献の基本書式チェック
+      const checkedRefs = refs.map(ref => {
+        const warnings = [];
+        const raw = ref.rawText;
+        const marked = ref.markedText;
+
+        // 番号の全角チェック
+        if (/[０-９）]/.test(ref.rawPrefix)) {
+          warnings.push("文献番号に全角数字または全角カッコ（`）`）が使われています。半角の `1)` 形式に統一してください。");
+        }
+        // 全角スペース
+        if (/　/.test(raw)) {
+          warnings.push("全角スペースが含まれています（日本語著者名の姓名間も含め、不要な全角空白を確認してください）。");
+        }
+        // 記号の重複（:: や ,, や ..）
+        if (/::|,,/.test(raw)) {
+          warnings.push("記号の重複（`::` や `,,`）が含まれています。");
+        }
+        // URL関連チェック
+        if (/https?:\/\/\S+/i.test(raw)) {
+          if (!/\[Internet\]/i.test(raw)) {
+            warnings.push("URLが含まれていますが、`[Internet]` の記載が見当たりません（学位論文や電子媒体以外では必須です）。");
+          }
+          if (!/(閲覧日|accessed)/i.test(raw)) {
+            warnings.push("URLが含まれていますが、閲覧日（`閲覧日:` または `accessed:`）の記載が見当たりません。");
+          }
+          if (/[?&](utm_|fbclid|gclid|ref=)/i.test(raw)) {
+            warnings.push("URLに不要なトラッキングパラメータ（`?utm_...` 等）が含まれている可能性があります。");
+          }
+        }
+        // 1桁の月・日のゼロ埋め（例：2025年09月06日）
+        if (/\d{4}年0[1-9]月|月0[1-9]日/.test(raw)) {
+          warnings.push("日本語の日付で1桁の月または日に「0」が入っています（例：`01月` → `1月` にしてください）。");
+        }
+        // 英文文献らしいのに斜体がない（雑誌論文の可能性チェック）
+        const alphaCount = (raw.match(/[A-Za-z]/g) || []).length;
+        const jpCount = (raw.match(/[\u3040-\u30FF\u4E00-\u9FFF]/g) || []).length;
+        const isLikelyEnglish = alphaCount > 30 && alphaCount > jpCount * 2;
+        if (isLikelyEnglish && !marked.includes("*") && !/https?:\/\//i.test(raw)) {
+          warnings.push("外国語文献とみられますが斜体（イタリック）が検出されませんでした（雑誌論文の場合は雑誌名のフルタイトルを斜体にしてください）。");
+        }
+
+        return { ...ref, warnings };
+      });
+
+      return { numberingWarnings, checkedRefs };
+    }
+
+    // =========================================================
+    // プロンプト生成＆コピー
+    // =========================================================
+    function buildPrompt(refsSlice, startLabel, endLabel) {
+      const listText = refsSlice.map(r => r.markedText).join("\n");
+      return `${RULES_TEXT}\n\n---\n【チェック対象：${startLabel}〜${endLabel}件目（計${refsSlice.length}件）】\n${listText}`;
+    }
+
+    async function copyToClipboard(text, btnElement) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      const origText = btnElement.textContent;
+      btnElement.textContent = "コピーしました！";
+      btnElement.classList.add("btn-copied");
+      setTimeout(() => {
+        btnElement.textContent = origText;
+        btnElement.classList.remove("btn-copied");
+      }, 2000);
+    }
+
+    // =========================================================
+    // UI 描画
+    // =========================================================
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    let currentCheckedRefs = [];
+
+    function renderRefList() {
+      const onlyWarn = document.getElementById("onlyWarnCheck").checked;
+      const container = document.getElementById("refList");
+      container.innerHTML = "";
+
+      const filtered = onlyWarn
+        ? currentCheckedRefs.filter(r => r.warnings.length > 0)
+        : currentCheckedRefs;
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<p style="color:var(--muted); font-size:0.9rem;">表示対象の文献はありません（ブラウザ内チェックでの要確認項目は0件です）。</p>`;
+        return;
+      }
+
+      filtered.forEach(r => {
+        const hasWarn = r.warnings.length > 0;
+        const div = document.createElement("div");
+        div.className = `ref-item ${hasWarn ? "has-warn" : "is-ok"}`;
+        div.innerHTML = `
+          <div class="ref-header">
+            <strong>文献 ${r.number}</strong>
+            <span class="badge ${hasWarn ? "badge-warn" : "badge-ok"}">${hasWarn ? "要確認" : "OK"}</span>
+          </div>
+          <div class="ref-text">${escapeHtml(r.markedText)}</div>
+          ${hasWarn ? `<ul class="warn-list">${r.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : ""}
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function renderPromptSection(targetRefs) {
+      const btnArea = document.getElementById("promptButtons");
+      const preview = document.getElementById("promptPreview");
+      btnArea.innerHTML = "";
+
+      const fullPrompt = buildPrompt(targetRefs, 1, targetRefs.length);
+      preview.value = fullPrompt;
+
+      const fullBtn = document.createElement("button");
+      fullBtn.className = "btn";
+      fullBtn.textContent = `全${targetRefs.length}件のプロンプトをコピー`;
+      fullBtn.onclick = () => {
+        preview.value = fullPrompt;
+        copyToClipboard(fullPrompt, fullBtn);
+      };
+      btnArea.appendChild(fullBtn);
+
+      if (targetRefs.length > PROMPT_CHUNK_SIZE) {
+        for (let i = 0; i < targetRefs.length; i += PROMPT_CHUNK_SIZE) {
+          const slice = targetRefs.slice(i, i + PROMPT_CHUNK_SIZE);
+          const s = i + 1;
+          const e = i + slice.length;
+          const chunkPrompt = buildPrompt(slice, s, e);
+
+          const btn = document.createElement("button");
+          btn.className = "btn btn-secondary";
+          btn.textContent = `${s}〜${e}件目をコピー`;
+          btn.onclick = () => {
+            preview.value = chunkPrompt;
+            copyToClipboard(chunkPrompt, btn);
+          };
+          btnArea.appendChild(btn);
+        }
+      }
+    }
+
+    async function handleFile(file) {
+      const errorArea = document.getElementById("errorArea");
+      const resultArea = document.getElementById("resultArea");
+      errorArea.classList.add("hidden");
+      resultArea.classList.add("hidden");
+
+      if (!file.name.toLowerCase().endsWith(".docx")) {
+        errorArea.textContent = "Wordファイル（.docx形式）を選択してください。";
+        errorArea.classList.remove("hidden");
+        return;
+      }
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        errorArea.textContent = "ファイルサイズが上限（1MB）を超えています。論文全体ではなく、引用文献リストの部分だけを別ファイルに保存してアップロードしてください。";
+        errorArea.classList.remove("hidden");
+        return;
+      }
+
+      try {
+        const allRefs = await parseDocxFile(file);
+        if (allRefs.length === 0) {
+          errorArea.textContent = "番号付き（1) など）の文献項目が抽出できませんでした。番号の書式を確認してください。";
+          errorArea.classList.remove("hidden");
+          return;
+        }
+
+        const targetRefs = allRefs.slice(0, MAX_REFERENCES);
+        const { numberingWarnings, checkedRefs } = runMechanicalChecks(targetRefs);
+        currentCheckedRefs = checkedRefs;
+
+        let msg = `「${file.name}」から文献リストを ${allRefs.length}件 抽出しました。`;
+        if (allRefs.length > MAX_REFERENCES) {
+          msg += `（※先頭 ${MAX_REFERENCES}件 をチェック対象としています）`;
+        }
+        document.getElementById("summaryMsg").textContent = msg;
+
+        const numWarnArea = document.getElementById("numberingWarnings");
+        numWarnArea.innerHTML = "";
+        if (numberingWarnings.length === 0) {
+          numWarnArea.innerHTML = `<div class="alert alert-ok">文献番号は1から正しく連番になっています。</div>`;
+        } else {
+          numberingWarnings.forEach(w => {
+            const div = document.createElement("div");
+            div.className = "alert alert-warn";
+            div.textContent = w;
+            numWarnArea.appendChild(div);
+          });
+        }
+
+        const warnCount = checkedRefs.filter(r => r.warnings.length > 0).length;
+        document.getElementById("mTotal").textContent = `${checkedRefs.length}件`;
+        document.getElementById("mOk").textContent = `${checkedRefs.length - warnCount}件`;
+        document.getElementById("mWarn").textContent = `${warnCount}件`;
+
+        renderRefList();
+        renderPromptSection(targetRefs);
+        resultArea.classList.remove("hidden");
+      } catch (err) {
+        errorArea.textContent = `読み込み中にエラーが発生しました: ${err.message}`;
+        errorArea.classList.remove("hidden");
+      }
+    }
+
+    // イベント設定
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", e => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", e => {
+      if (e.target.files.length > 0) handleFile(e.target.files[0]);
+      fileInput.value = "";
+    });
+    document.getElementById("onlyWarnCheck").addEventListener("change", renderRefList);
+  </script>
+</body>
+</html>
